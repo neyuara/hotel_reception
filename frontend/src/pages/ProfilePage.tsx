@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { useAuth } from '../context/AuthContext';
 
 export const ProfilePage: React.FC = () => {
@@ -7,18 +7,26 @@ export const ProfilePage: React.FC = () => {
 
   return (
     <div>
-      <div className="page-header"><h1 className="page-title">Профиль сотрудника</h1></div>
-      <div className="card">
-        <p><b>ФИО:</b> {user.last_name} {user.first_name} {user.middle_name || ''}</p>
-        <p><b>Логин:</b> {user.login}</p>
-        <p><b>Email:</b> {user.email || '—'}</p>
-        <p><b>Телефон:</b> {user.phone || '—'}</p>
-        <p><b>Основная роль:</b> <span className="badge badge-blue">{user.role?.name}</span></p>
-        <div style={{ marginTop: 16 }}>
-          <b>Доступные разрешения ({user.permissions.length}):</b>
-          <div className="flex-gap" style={{ marginTop: 8 }}>
-            {user.permissions.map((p) => <span key={p} className="badge badge-gray">{p}</span>)}
-          </div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Профиль сотрудника</h1>
+          <div className="page-sub">Ваша учётная запись и действующие разрешения</div>
+        </div>
+      </div>
+      <div className="card card-pad" style={{ maxWidth: 780 }}>
+        <div className="detail-grid">
+          <div><div className="field-label">ФИО</div><div className="field-value">{user.last_name} {user.first_name} {user.middle_name || ''}</div></div>
+          <div><div className="field-label">Логин</div><div className="field-value">{user.login}</div></div>
+          <div><div className="field-label">Email</div><div className="field-value">{user.email || '—'}</div></div>
+          <div><div className="field-label">Телефон</div><div className="field-value">{user.phone || '—'}</div></div>
+          <div><div className="field-label">Роль</div><div className="field-value"><span className="badge badge-blue">{user.role?.name || '—'}</span></div></div>
+          <div><div className="field-label">Статус</div><div className="field-value"><span className="badge badge-green">Активен</span></div></div>
+        </div>
+        <div className="divider" />
+        <div className="section-title">Действующие разрешения ({user.permissions.length})</div>
+        <div className="chip-list">
+          {user.permissions.map((p) => <span key={p} className="chip">{p}</span>)}
+          {user.permissions.length === 0 && <span className="muted">Нет разрешений</span>}
         </div>
       </div>
     </div>

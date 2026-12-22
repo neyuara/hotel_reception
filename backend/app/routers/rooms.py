@@ -83,6 +83,9 @@ def update_room(
     updates = data.model_dump(exclude_unset=True)
     if "status" in updates and updates["status"] not in VALID_ROOM_STATUSES:
         raise HTTPException(status_code=400, detail=f"Допустимые статусы: {', '.join(VALID_ROOM_STATUSES)}")
+    if "room_number" in updates and updates["room_number"] != room.room_number:
+        if db.query(Room).filter(Room.room_number == updates["room_number"]).first():
+            raise HTTPException(status_code=400, detail="Номер с таким обозначением уже существует")
     old = {"room_number": room.room_number, "room_type": room.room_type, "capacity": room.capacity, "status": room.status}
     for k, v in updates.items():
         setattr(room, k, v)
@@ -111,6 +114,11 @@ def delete_room(
     room = db.query(Room).filter(Room.id == room_id).first()
     if not room:
         raise HTTPException(status_code=404, detail="Номер не найден")
+    if db.query(Stay).filter(Stay.room_id == room_id).first():
+        raise HTTPException(
+            status_code=400,
+            detail="Нельзя удалить номер: с ним связаны проживания. Сначала удалите или перенесите их.",
+        )
     old = {"room_number": room.room_number}
     db.delete(room)
     db.commit()

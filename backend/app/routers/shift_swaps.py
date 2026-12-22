@@ -46,6 +46,20 @@ def create_shift_swap(
     proposed = db.query(Shift).filter(Shift.id == data.proposed_shift_id).first()
     if not proposed:
         raise HTTPException(status_code=404, detail="Предлагаемая смена не найдена")
+    if proposed.employee_id != current_user.id:
+        raise HTTPException(status_code=400, detail="Можно передавать только свою смену")
+    if data.target_employee_id == current_user.id:
+        raise HTTPException(status_code=400, detail="Нельзя отправлять запрос самому себе")
+    if not db.query(Employee).filter(Employee.id == data.target_employee_id).first():
+        raise HTTPException(status_code=404, detail="Сотрудник не найден")
+    if data.mutual and not data.requested_shift_id:
+        raise HTTPException(status_code=400, detail="Для взаимного обмена выберите смену взамен")
+    if data.requested_shift_id:
+        requested = db.query(Shift).filter(Shift.id == data.requested_shift_id).first()
+        if not requested:
+            raise HTTPException(status_code=404, detail="Запрашиваемая смена не найдена")
+        if requested.employee_id != data.target_employee_id:
+            raise HTTPException(status_code=400, detail="Смена взамен должна принадлежать целевому сотруднику")
     swap = ShiftSwapRequest(
         requester_id=current_user.id,
         target_employee_id=data.target_employee_id,
@@ -81,6 +95,8 @@ def approve_shift_swap(
     )
     if not swap:
         raise HTTPException(status_code=404, detail="Запрос не найден")
+    if swap.status != "pending":
+        raise HTTPException(status_code=400, detail="Запрос уже обработан")
 
     perms = get_effective_permissions(db, current_user)
     is_manager = (current_user.role and current_user.role.name == "Administrator") or ("manage_shift_swaps" in perms)
@@ -118,6 +134,8 @@ def reject_shift_swap(
     )
     if not swap:
         raise HTTPException(status_code=404, detail="Запрос не найден")
+    if swap.status != "pending":
+        raise HTTPException(status_code=400, detail="Запрос уже обработан")
 
     perms = get_effective_permissions(db, current_user)
     is_manager = (current_user.role and current_user.role.name == "Administrator") or ("manage_shift_swaps" in perms)

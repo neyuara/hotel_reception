@@ -18,6 +18,13 @@ from app.schemas import (
 router = APIRouter(prefix="/api", tags=["Роли и разрешения"])
 
 
+def _validate_permission_ids(db: Session, permission_ids: list[int]) -> None:
+    found = {p.id for p in db.query(Permission).filter(Permission.id.in_(set(permission_ids))).all()}
+    missing = set(permission_ids) - found
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Разрешения не найдены: {sorted(missing)}")
+
+
 def _role_out(r: Role) -> RoleOut:
     return RoleOut(
         id=r.id,
@@ -77,6 +84,7 @@ def create_role(
 ):
     if db.query(Role).filter(Role.name == data.name).first():
         raise HTTPException(status_code=400, detail="Роль уже существует")
+    _validate_permission_ids(db, data.permission_ids)
     role = Role(name=data.name, description=data.description)
     db.add(role)
     db.flush()
@@ -109,6 +117,7 @@ def update_role(
     if data.description is not None:
         role.description = data.description
     if data.permission_ids is not None:
+        _validate_permission_ids(db, data.permission_ids)
         db.query(RolePermission).filter(RolePermission.role_id == role_id).delete()
         for pid in set(data.permission_ids):
             db.add(RolePermission(role_id=role_id, permission_id=pid))
@@ -148,6 +157,10 @@ def grant_employee_permission(
     current_user: Employee = Depends(require_permission("grant_permissions")),
     db: Session = Depends(get_db),
 ):
+    if not db.query(Employee).filter(Employee.id == data.employee_id).first():
+        raise HTTPException(status_code=404, detail="Сотрудник не найден")
+    if not db.query(Permission).filter(Permission.id == data.permission_id).first():
+        raise HTTPException(status_code=404, detail="Разрешение не найдено")
     ep = EmployeePermission(
         employee_id=data.employee_id,
         permission_id=data.permission_id,

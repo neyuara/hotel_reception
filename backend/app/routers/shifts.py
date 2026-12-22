@@ -37,6 +37,8 @@ def create_shift(
 ):
     if data.end_at <= data.start_at:
         raise HTTPException(status_code=400, detail="Время окончания смены должно быть позже начала")
+    if not db.query(Employee).filter(Employee.id == data.employee_id).first():
+        raise HTTPException(status_code=404, detail="Сотрудник не найден")
     sh = Shift(**data.model_dump())
     db.add(sh)
     db.commit()
@@ -57,6 +59,12 @@ def update_shift(
     if not sh:
         raise HTTPException(status_code=404, detail="Смена не найдена")
     updates = data.model_dump(exclude_unset=True)
+    if "employee_id" in updates and not db.query(Employee).filter(Employee.id == updates["employee_id"]).first():
+        raise HTTPException(status_code=404, detail="Сотрудник не найден")
+    new_start = updates.get("start_at", sh.start_at)
+    new_end = updates.get("end_at", sh.end_at)
+    if new_end <= new_start:
+        raise HTTPException(status_code=400, detail="Время окончания смены должно быть позже начала")
     for k, v in updates.items():
         setattr(sh, k, v)
     db.commit()

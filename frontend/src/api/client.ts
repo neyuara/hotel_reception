@@ -28,7 +28,14 @@ export async function apiRequest<T>(
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    throw new ApiError(data?.detail || `Ошибка запроса (${res.status})`, res.status);
+    const detail = data?.detail;
+    let message = `Ошибка запроса (${res.status})`;
+    if (typeof detail === 'string') {
+      message = detail;
+    } else if (Array.isArray(detail)) {
+      message = detail.map((d: any) => d?.msg || JSON.stringify(d)).join('; ');
+    }
+    throw new ApiError(message, res.status);
   }
   return data as T;
 }

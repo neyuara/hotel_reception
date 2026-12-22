@@ -8,6 +8,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -17,6 +18,36 @@ from app.database import Base
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+class UTCDateTime(TypeDecorator):
+    """Keeps datetimes timezone-aware (UTC) on SQLite, which strips tzinfo on store."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "sqlite":
+            return dialect.type_descriptor(DateTime())
+        return dialect.type_descriptor(DateTime(timezone=True))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        else:
+            value = value.astimezone(timezone.utc)
+        if dialect.name == "sqlite":
+            return value.replace(tzinfo=None)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 
 JSONType = JSON().with_variant(JSONB(), "postgresql")
@@ -36,8 +67,8 @@ class Employee(Base):
     phone = Column(String(50), nullable=True)
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     role = relationship("Role", back_populates="employees")
     employee_permissions = relationship(
@@ -61,8 +92,8 @@ class Role(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), unique=True, nullable=False)
     description = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     employees = relationship("Employee", back_populates="role")
     role_permissions = relationship(
@@ -77,7 +108,7 @@ class Permission(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), unique=True, nullable=False, index=True)
     description = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
 
     role_permissions = relationship(
         "RolePermission", back_populates="permission", cascade="all, delete-orphan"
@@ -105,10 +136,10 @@ class EmployeePermission(Base):
     employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
     permission_id = Column(Integer, ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False)
     granted_by = Column(Integer, ForeignKey("employees.id"), nullable=True)
-    granted_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
+    granted_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=True)
     revoked_by = Column(Integer, ForeignKey("employees.id"), nullable=True)
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(UTCDateTime, nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
 
     employee = relationship("Employee", foreign_keys=[employee_id], back_populates="employee_permissions")
@@ -150,7 +181,7 @@ class IpWhitelist(Base):
     ip_address = Column(String(64), unique=True, nullable=False, index=True)
     description = Column(String(255), nullable=True)
     added_by = Column(Integer, ForeignKey("employees.id"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
 
     creator = relationship("Employee", foreign_keys=[added_by])
@@ -168,7 +199,7 @@ class AuditLog(Base):
     old_data = Column(JSONType, nullable=True)
     new_data = Column(JSONType, nullable=True)
     ip_address = Column(String(64), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False, index=True)
 
     employee = relationship("Employee", foreign_keys=[employee_id])
 
@@ -179,11 +210,11 @@ class Shift(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
-    start_at = Column(DateTime(timezone=True), nullable=False)
-    end_at = Column(DateTime(timezone=True), nullable=False)
+    start_at = Column(UTCDateTime, nullable=False)
+    end_at = Column(UTCDateTime, nullable=False)
     status = Column(String(50), nullable=False, default="scheduled")  # scheduled, active, completed, cancelled
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     employee = relationship("Employee", back_populates="shifts")
 
@@ -199,8 +230,8 @@ class ShiftSwapRequest(Base):
     requested_shift_id = Column(Integer, ForeignKey("shifts.id", ondelete="SET NULL"), nullable=True)
     mutual = Column(Boolean, default=True, nullable=False)
     status = Column(String(50), nullable=False, default="pending")  # pending, approved, rejected, cancelled
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     requester = relationship("Employee", foreign_keys=[requester_id])
     target_employee = relationship("Employee", foreign_keys=[target_employee_id])
@@ -218,10 +249,10 @@ class TemporaryAccessRequest(Base):
     requested_by = Column(Integer, ForeignKey("employees.id"), nullable=False)
     reason = Column(Text, nullable=False)
     status = Column(String(50), nullable=False, default="pending")  # pending, approved, rejected
-    requested_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
+    requested_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=False)
     approved_by = Column(Integer, ForeignKey("employees.id"), nullable=True)
-    approved_at = Column(DateTime(timezone=True), nullable=True)
+    approved_at = Column(UTCDateTime, nullable=True)
 
     employee = relationship("Employee", foreign_keys=[employee_id])
     permission = relationship("Permission")
@@ -241,8 +272,8 @@ class Guest(Base):
     email = Column(String(150), nullable=True)
     document_type = Column(String(100), nullable=True)
     document_number = Column(String(100), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     stays = relationship("Stay", back_populates="guest", cascade="all, delete-orphan")
 
@@ -267,17 +298,17 @@ class Stay(Base):
     id = Column(Integer, primary_key=True, index=True)
     guest_id = Column(Integer, ForeignKey("guests.id", ondelete="CASCADE"), nullable=False)
     room_id = Column(Integer, ForeignKey("rooms.id"), nullable=False)
-    check_in = Column(DateTime(timezone=True), nullable=False)
-    check_out = Column(DateTime(timezone=True), nullable=False)
-    actual_check_in = Column(DateTime(timezone=True), nullable=True)
-    actual_check_out = Column(DateTime(timezone=True), nullable=True)
+    check_in = Column(UTCDateTime, nullable=False)
+    check_out = Column(UTCDateTime, nullable=False)
+    actual_check_in = Column(UTCDateTime, nullable=True)
+    actual_check_out = Column(UTCDateTime, nullable=True)
     diet_preferences = Column(Text, nullable=True)
     allergies = Column(Text, nullable=True)
     special_requests = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
     status = Column(String(50), nullable=False, default="planned")  # planned, checked_in, checked_out, cancelled
-    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     guest = relationship("Guest", back_populates="stays")
     room = relationship("Room", back_populates="stays")

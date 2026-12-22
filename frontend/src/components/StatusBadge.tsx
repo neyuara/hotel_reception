@@ -1,13 +1,13 @@
-import React from 'react';
+﻿import React from 'react';
 
 const STATUS_MAP: Record<string, { label: string; cls: string }> = {
   Free: { label: 'Свободен', cls: 'badge-green' },
   Occupied: { label: 'Занят', cls: 'badge-blue' },
   Cleaning: { label: 'Уборка', cls: 'badge-amber' },
-  Maintenance: { label: 'Обслуживание', cls: 'badge-red' },
+  Maintenance: { label: 'Ремонт', cls: 'badge-red' },
   planned: { label: 'Запланировано', cls: 'badge-blue' },
   checked_in: { label: 'Заселён', cls: 'badge-green' },
-  checked_out: { label: 'Выехал', cls: 'badge-gray' },
+  checked_out: { label: 'Выселен', cls: 'badge-gray' },
   cancelled: { label: 'Отменено', cls: 'badge-red' },
   pending: { label: 'Ожидает', cls: 'badge-amber' },
   approved: { label: 'Одобрено', cls: 'badge-green' },

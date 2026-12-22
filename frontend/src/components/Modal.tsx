@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 
 interface ModalProps {
   title: string;
@@ -12,11 +12,11 @@ export const Modal: React.FC<ModalProps> = ({ title, open, onClose, children }) 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h3 style={{ margin: 0 }}>{title}</h3>
-          <button className="btn btn-sm" onClick={onClose}>✕</button>
+        <div className="modal-head">
+          <h3 className="modal-title">{title}</h3>
+          <button className="btn btn-sm" onClick={onClose} aria-label="Закрыть">✕</button>
         </div>
-        {children}
+        <div className="modal-body">{children}</div>
       </div>
     </div>
   );

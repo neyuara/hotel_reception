@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.audit import log_audit
 from app.database import get_db
 from app.dependencies import get_current_user, get_effective_permissions, require_permission
-from app.models import Employee, EmployeePermission, TemporaryAccessRequest
+from app.models import Employee, EmployeePermission, Permission, TemporaryAccessRequest
 from app.schemas import TempAccessCreate, TempAccessOut
 
 router = APIRouter(prefix="/api/temporary-access", tags=["Временный доступ"])
@@ -47,6 +47,12 @@ def create_temp_access(
     db: Session = Depends(get_db),
 ):
     target_emp_id = data.employee_id or current_user.id
+    if not db.query(Employee).filter(Employee.id == target_emp_id).first():
+        raise HTTPException(status_code=404, detail="Сотрудник не найден")
+    if not db.query(Permission).filter(Permission.id == data.permission_id).first():
+        raise HTTPException(status_code=404, detail="Разрешение не найдено")
+    if data.expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Срок действия должен быть в будущем")
     req = TemporaryAccessRequest(
         employee_id=target_emp_id,
         permission_id=data.permission_id,
@@ -98,6 +104,8 @@ def approve_temp_access(
     )
     if not req:
         raise HTTPException(status_code=404, detail="Запрос не найден")
+    if req.status != "pending":
+        raise HTTPException(status_code=400, detail="Запрос уже обработан")
     req.status = "approved"
     req.approved_by = current_user.id
     req.approved_at = datetime.now(timezone.utc)
@@ -144,6 +152,8 @@ def reject_temp_access(
     )
     if not req:
         raise HTTPException(status_code=404, detail="Запрос не найден")
+    if req.status != "pending":
+        raise HTTPException(status_code=400, detail="Запрос уже обработан")
     req.status = "rejected"
     req.approved_by = current_user.id
     req.approved_at = datetime.now(timezone.utc)

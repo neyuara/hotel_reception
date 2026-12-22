@@ -77,6 +77,10 @@ def assign_skill(
     current_user: Employee = Depends(require_permission("manage_skills")),
     db: Session = Depends(get_db),
 ):
+    if not db.query(Employee).filter(Employee.id == data.employee_id).first():
+        raise HTTPException(status_code=404, detail="Сотрудник не найден")
+    if not db.query(Skill).filter(Skill.id == data.skill_id).first():
+        raise HTTPException(status_code=404, detail="Навык не найден")
     existing = (
         db.query(EmployeeSkill)
         .filter(EmployeeSkill.employee_id == data.employee_id, EmployeeSkill.skill_id == data.skill_id)
