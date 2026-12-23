@@ -1,6 +1,8 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { QuickCheckInModal } from '../components/QuickCheckInModal';
+import { useAuth } from '../context/AuthContext';
 import { Room, Stay } from '../types';
 
 type DashboardData = {
@@ -30,14 +32,18 @@ function fmtDateTime(v: string) {
 }
 
 export const DashboardPage: React.FC = () => {
+  const { hasPermission } = useAuth();
+  const canCheckIn = hasPermission('manage_guests') && hasPermission('manage_stays');
   const [data, setData] = useState<DashboardData | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [checkInRoom, setCheckInRoom] = useState<Room | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const load = () => {
     api.get<DashboardData>('/api/dashboard').then(setData).catch((e) => setError(e.message));
     api.get<Room[]>('/api/rooms').then(setRooms).catch(() => {});
-  }, []);
+  };
+  useEffect(() => { load(); }, []);
 
   const todayLine = useMemo(() => {
     if (!data) return [];
@@ -109,7 +115,7 @@ export const DashboardPage: React.FC = () => {
           <div className="card-head">
             <div>
               <div className="card-title">Шахматка номеров</div>
-              <div className="card-hint">Быстрый обзор статусов · клик по номеру — в разделе «Номера»</div>
+              <div className="card-hint">Быстрый обзор статусов · свободный номер можно заселить прямо отсюда</div>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span className="status-pill" style={{ background: '#dff1e9', color: '#1f7a57' }}>Свободен</span>
@@ -120,16 +126,21 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="room-board">
             {rooms.map((r) => (
-              <Link key={r.id} to="/rooms" className={`room-tile status-${r.status}`} style={{ textDecoration: 'none' }}>
-                <div>
-                  <div className="room-tile-num">{r.room_number}</div>
-                  <div className="room-tile-type">{r.room_type} · {r.capacity} мест</div>
-                </div>
-                <div>
-                  <div className="room-tile-guest">{r.current_guest || (r.status === 'Free' ? 'Готов к заселению' : '—')}</div>
-                  <span className="status-pill">{roomStatusLabel[r.status] || r.status}</span>
-                </div>
-              </Link>
+              <div key={r.id} className={`room-tile-wrap ${r.status === 'Free' && canCheckIn ? 'has-action' : ''}`}>
+                <Link to="/rooms" className={`room-tile status-${r.status}`} style={{ textDecoration: 'none' }}>
+                  <div>
+                    <div className="room-tile-num">{r.room_number}</div>
+                    <div className="room-tile-type">{r.room_type} · {r.capacity} мест</div>
+                  </div>
+                  <div>
+                    <div className="room-tile-guest">{r.current_guest || (r.status === 'Free' ? 'Готов к заселению' : '—')}</div>
+                    <span className="status-pill">{roomStatusLabel[r.status] || r.status}</span>
+                  </div>
+                </Link>
+                {r.status === 'Free' && canCheckIn && (
+                  <button className="room-tile-action" onClick={() => setCheckInRoom(r)}>+ Заселить гостя</button>
+                )}
+              </div>
             ))}
             {rooms.length === 0 && <div className="muted">Нет данных по номерам</div>}
           </div>
@@ -219,6 +230,13 @@ export const DashboardPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <QuickCheckInModal
+        room={checkInRoom}
+        open={Boolean(checkInRoom)}
+        onClose={() => setCheckInRoom(null)}
+        onDone={load}
+      />
     </div>
   );
 };

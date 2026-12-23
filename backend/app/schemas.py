@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -268,6 +268,23 @@ class StayOut(ORMModel):
 
 
 # --- Shifts ---
+class ShiftGenerateRequest(BaseModel):
+    start_at: datetime  # exact start of the first shift (frontend converts local time to UTC)
+    start_date: date | None = None  # local calendar date of the first day (defaults to UTC date of start_at)
+    end_date: date      # inclusive last calendar day
+    employee_ids: list[int]
+    duration_hours: int = 8
+    skip_weekends: bool = False
+    overwrite: bool = False
+
+
+class ShiftGenerateOut(BaseModel):
+    created: int
+    skipped: int
+    from_date: date
+    to_date: date
+
+
 class ShiftCreate(BaseModel):
     employee_id: int
     start_at: datetime

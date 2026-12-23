@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { Modal } from '../components/Modal';
+import { QuickCheckInModal } from '../components/QuickCheckInModal';
 import { useAuth } from '../context/AuthContext';
 import { Room } from '../types';
 
@@ -12,6 +13,7 @@ const empty = (): RoomForm => ({ room_number: '', room_type: 'Стандарт',
 export const RoomsPage: React.FC = () => {
   const { hasPermission } = useAuth();
   const canManage = hasPermission('manage_rooms');
+  const canCheckIn = hasPermission('manage_guests') && hasPermission('manage_stays');
   const [rooms, setRooms] = useState<Room[]>([]);
   const [view, setView] = useState<'grid' | 'table'>('grid');
   const [filter, setFilter] = useState<string>('all');
@@ -20,6 +22,7 @@ export const RoomsPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Room | null>(null);
   const [form, setForm] = useState<RoomForm>(empty());
+  const [checkInRoom, setCheckInRoom] = useState<Room | null>(null);
   const [error, setError] = useState('');
 
   const load = async () => {
@@ -106,23 +109,30 @@ export const RoomsPage: React.FC = () => {
           {view === 'grid' ? (
             <div className="room-board">
               {filtered.map((r) => (
-                <button key={r.id} onClick={() => setSelectedId(r.id)} className={`room-tile status-${r.status}`} style={{ textAlign: 'left', cursor: 'pointer', outline: selected?.id === r.id ? '2px solid #9fcfc2' : 'none', outlineOffset: 1 }}>
-                  <div>
-                    <div className="room-tile-num">{r.room_number}</div>
-                    <div className="room-tile-type">{r.room_type} · {r.capacity} мест</div>
-                  </div>
-                  <div>
-                    <div className="room-tile-guest">{r.current_guest || (r.status === 'Free' ? 'Готов к заселению' : '—')}</div>
-                    <span className="status-pill">{STATUS_LABEL[r.status] || r.status}</span>
-                  </div>
-                </button>
+                <div key={r.id} className={`room-tile-wrap ${canCheckIn && r.status === 'Free' ? 'has-action' : ''} ${selected?.id === r.id ? 'selected' : ''}`}>
+                  <button onClick={() => setSelectedId(r.id)} className={`room-tile status-${r.status}`} style={{ textAlign: 'left', cursor: 'pointer' }}>
+                    <div>
+                      <div className="room-tile-num">{r.room_number}</div>
+                      <div className="room-tile-type">{r.room_type} · {r.capacity} мест</div>
+                    </div>
+                    <div>
+                      <div className="room-tile-guest">{r.current_guest || (r.status === 'Free' ? 'Готов к заселению' : '—')}</div>
+                      <span className="status-pill">{STATUS_LABEL[r.status] || r.status}</span>
+                    </div>
+                  </button>
+                  {canCheckIn && r.status === 'Free' && (
+                    <button className="room-tile-action" onClick={() => { setSelectedId(r.id); setCheckInRoom(r); }}>
+                      + Заселить гостя
+                    </button>
+                  )}
+                </div>
               ))}
               {filtered.length === 0 && <div className="muted">Ничего не найдено</div>}
             </div>
           ) : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Номер</th><th>Тип</th><th>Вмест.</th><th>Статус</th><th>Гость</th></tr></thead>
+                <thead><tr><th>Номер</th><th>Тип</th><th>Вмест.</th><th>Статус</th><th>Гость</th>{canCheckIn && <th></th>}</tr></thead>
                 <tbody>
                   {filtered.map((r) => (
                     <tr key={r.id} onClick={() => setSelectedId(r.id)} style={{ cursor: 'pointer', background: selected?.id === r.id ? '#f3faf7' : undefined }}>
@@ -131,6 +141,9 @@ export const RoomsPage: React.FC = () => {
                       <td>{r.capacity}</td>
                       <td><span className={`badge ${r.status}`}>{STATUS_LABEL[r.status] || r.status}</span></td>
                       <td style={{ color: 'var(--muted)' }}>{r.current_guest || '—'}</td>
+                      {canCheckIn && (
+                        <td>{r.status === 'Free' && <button className="btn btn-sm btn-primary" onClick={(e) => { e.stopPropagation(); setSelectedId(r.id); setCheckInRoom(r); }}>+ Заселить</button>}</td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -164,6 +177,16 @@ export const RoomsPage: React.FC = () => {
                 <div style={{ gridColumn: '1 / -1' }}><div className="field-label">Текущий гость</div><div className="field-value">{selected.current_guest || 'Нет активного проживания'}</div></div>
               </div>
 
+              {canCheckIn && selected.status === 'Free' && (
+                <div className="checkin-cta">
+                  <div>
+                    <div style={{ fontWeight: 700 }}>Номер свободен — можно заселить прямо сейчас</div>
+                    <div className="card-hint">Создайте гостя или выберите существующего и оформите проживание в одном окне</div>
+                  </div>
+                  <button className="btn btn-primary" onClick={() => setCheckInRoom(selected)}>+ Заселить гостя</button>
+                </div>
+              )}
+
               {canManage && (
                 <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
                   <div className="field-label" style={{ marginBottom: 8 }}>Сменить статус</div>
@@ -196,6 +219,13 @@ export const RoomsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <QuickCheckInModal
+        room={checkInRoom}
+        open={Boolean(checkInRoom)}
+        onClose={() => setCheckInRoom(null)}
+        onDone={load}
+      />
     </div>
   );
 };

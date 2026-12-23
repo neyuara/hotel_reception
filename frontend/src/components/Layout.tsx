@@ -113,6 +113,7 @@ export const Layout: React.FC = () => {
         inputRef.current?.focus();
       } else if (e.key === 'Escape') {
         setSearchOpen(false);
+        setMenuOpen(false);
         inputRef.current?.blur();
       }
     };
@@ -135,9 +136,16 @@ export const Layout: React.FC = () => {
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${menuOpen ? 'menu-open' : ''}`}>
       <aside className="rail">
-        <button className="rail-brand" title="Открыть меню" onClick={() => setMenuOpen((v) => !v)} style={{ cursor: 'pointer', border: 'none' }}>
+        <button
+          className={`rail-brand ${menuOpen ? 'active' : ''}`}
+          title={menuOpen ? 'Свернуть меню' : 'Открыть меню разделов'}
+          aria-expanded={menuOpen}
+          aria-label="Меню разделов"
+          onClick={() => setMenuOpen((v) => !v)}
+          style={{ cursor: 'pointer', border: 'none' }}
+        >
           HR
         </button>
         <nav className="rail-nav">
@@ -166,8 +174,7 @@ export const Layout: React.FC = () => {
         </div>
       </aside>
 
-      {menuOpen && <div className="drawer-backdrop" onClick={() => setMenuOpen(false)} />}
-      <aside className={`nav-drawer ${menuOpen ? 'open' : ''}`} aria-hidden={!menuOpen}>
+      <aside className={`nav-drawer ${menuOpen ? 'open' : ''}`} aria-hidden={!menuOpen} aria-label="Меню разделов">
         <div className="nav-drawer-head">
           <div className="nav-drawer-brand">
             <div className="nav-drawer-logo"><Hotel size={18} /></div>
@@ -176,12 +183,16 @@ export const Layout: React.FC = () => {
               <div className="nav-drawer-sub">Навигация по системе</div>
             </div>
           </div>
-          <button className="btn-ghost" onClick={() => setMenuOpen(false)} aria-label="Закрыть меню" style={{ padding: 8 }}>
+          <button className="btn-ghost nav-drawer-close" onClick={() => setMenuOpen(false)} aria-label="Закрыть меню" style={{ padding: 8 }}>
             <X size={18} />
           </button>
         </div>
 
         <div className="nav-drawer-section">
+          <div className="nav-drawer-intro">
+            Рабочий экран остался на месте — он просто сдвинулся вправо поверх этого слоя.
+            Здесь собраны все разделы с пояснениями: нажмите на нужный, чтобы перейти.
+          </div>
           <div className="nav-drawer-section-title">Разделы</div>
           <div className="nav-drawer-links">
             {visible.map((item) => {
@@ -221,7 +232,10 @@ export const Layout: React.FC = () => {
         </div>
       </aside>
 
-      <div className="workspace">
+      <div
+        className={`workspace ${menuOpen ? 'shifted' : ''}`}
+        onClick={() => { if (menuOpen) setMenuOpen(false); }}
+      >
         <header className="topbar">
           <div className="topbar-left">
             <div className="page-breadcrumb">

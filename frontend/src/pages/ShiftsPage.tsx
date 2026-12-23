@@ -19,7 +19,23 @@ const STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Отменена' },
 ];
 
+type GenForm = {
+  start_date: string;
+  end_date: string;
+  start_hour: number;
+  start_minute: number;
+  duration_hours: number;
+  skip_weekends: boolean;
+  overwrite: boolean;
+  employee_ids: number[];
+};
+
 function pad(n: number) { return String(n).padStart(2, '0'); }
+function fmtHour(h: number) {
+  const hh = Math.floor(h);
+  const mm = Math.round((h - hh) * 60);
+  return `${pad(hh)}:${pad(mm)}`;
+}
 function toLocalInput(iso: string) {
   const d = new Date(iso);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -47,7 +63,17 @@ export const ShiftsPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Shift | null>(null);
   const [form, setForm] = useState<ShiftForm>({ employee_id: '', start_at: '', end_at: '', status: 'scheduled' });
+  const [rangeHint, setRangeHint] = useState('');
   const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [genOpen, setGenOpen] = useState(false);
+  const [genSaving, setGenSaving] = useState(false);
+  const [genForm, setGenForm] = useState<GenForm>(() => ({
+    start_date: dateInputValue(startOfDay(new Date())),
+    end_date: dateInputValue(addDays(startOfDay(new Date()), 13)),
+    start_hour: 9, start_minute: 0, duration_hours: 8,
+    skip_weekends: false, overwrite: false, employee_ids: [],
+  }));
 
   const load = async () => {
     setLoading(true);
@@ -119,20 +145,82 @@ export const ShiftsPage: React.FC = () => {
     return dayShifts.filter((sh) => new Date(sh.start_at).getTime() > t && sh.status !== 'cancelled').slice(0, 6);
   }, [dayShifts, now]);
 
-  const openCreate = (employeeId?: number, hour?: number) => {
+  const openCreate = (employeeId?: number, startHour?: number, endHour?: number) => {
     if (!canManage) return;
-    const base = new Date(dayStart);
-    base.setHours(hour ?? 9, 0, 0, 0);
+    const startH = startHour ?? 9;
+    const endH = endHour ?? startH + 8;
+    const base = startOfDay(dayStart);
+    const start = new Date(base);
+    start.setMinutes(Math.round(startH * 60));
     const end = new Date(base);
-    end.setHours(base.getHours() + 8);
+    end.setMinutes(Math.round(endH * 60));
     setEditing(null);
+    setRangeHint(
+      startHour !== undefined && endHour !== undefined
+        ? `Выделено на ленте: ${fmtHour(startH)}–${fmtHour(endH)} (${fmtHour(endH - startH)})`
+        : '',
+    );
     setForm({
       employee_id: employeeId ? String(employeeId) : (employees[0] ? String(employees[0].id) : ''),
-      start_at: toLocalInput(base.toISOString()),
+      start_at: toLocalInput(start.toISOString()),
       end_at: toLocalInput(end.toISOString()),
       status: 'scheduled',
     });
     setModalOpen(true);
+  };
+
+  const openGenerate = () => {
+    if (!canManage) return;
+    const start = startOfDay(new Date()) > dayStart ? startOfDay(new Date()) : dayStart;
+    setGenForm({
+      start_date: dateInputValue(start),
+      end_date: dateInputValue(addDays(start, 13)),
+      start_hour: 9,
+      start_minute: 0,
+      duration_hours: 8,
+      skip_weekends: false,
+      overwrite: false,
+      employee_ids: employees.map((e) => e.id),
+    });
+    setGenOpen(true);
+  };
+
+  const toggleGenEmp = (id: number) => {
+    setGenForm((f) => ({
+      ...f,
+      employee_ids: f.employee_ids.includes(id) ? f.employee_ids.filter((x) => x !== id) : [...f.employee_ids, id],
+    }));
+  };
+
+  const submitGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManage) return;
+    setError('');
+    setNotice('');
+    setGenSaving(true);
+    try {
+      const startAt = new Date(`${genForm.start_date}T${pad(genForm.start_hour)}:${pad(genForm.start_minute)}:00`);
+      const res = await api.post<{ created: number; skipped: number }>('/api/shifts/generate', {
+        start_at: startAt.toISOString(),
+        start_date: genForm.start_date,
+        end_date: genForm.end_date,
+        employee_ids: genForm.employee_ids,
+        duration_hours: Number(genForm.duration_hours),
+        skip_weekends: genForm.skip_weekends,
+        overwrite: genForm.overwrite,
+      });
+      setGenOpen(false);
+      setNotice(
+        `График составлен: создано ${res.created} смен` +
+        (res.skipped ? `, пропущено ${res.skipped} (у сотрудника уже была смена в этот день)` : '') + '.',
+      );
+      setDate(startOfDay(new Date(genForm.start_date + 'T00:00:00')));
+      await load();
+    } catch (err: any) {
+      setError(err.message || 'Не удалось сгенерировать график');
+    } finally {
+      setGenSaving(false);
+    }
   };
 
   const openEdit = (shift: Shift) => {
@@ -207,11 +295,13 @@ export const ShiftsPage: React.FC = () => {
             <button className={view === 'timeline' ? 'active' : ''} onClick={() => setView('timeline')}>Лента</button>
             <button className={view === 'table' ? 'active' : ''} onClick={() => setView('table')}>Таблица</button>
           </div>
+          {canManage && <button className="btn" onClick={openGenerate}>Составить график</button>}
           {canManage && <button className="btn btn-primary" onClick={() => openCreate()}>+ Назначить смену</button>}
         </div>
       </div>
 
       {error && <div className="notice" style={{ marginBottom: 14 }}>{error}</div>}
+      {notice && <div className="notice notice-ok" style={{ marginBottom: 14 }}>{notice}</div>}
 
       <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))', marginBottom: 16 }}>
         <div className="card kpi">
@@ -278,6 +368,7 @@ export const ShiftsPage: React.FC = () => {
             shifts={shifts}
             onSelectShift={openEdit}
             onCreateForEmployee={canManage ? (employeeId, hour) => openCreate(employeeId, hour) : undefined}
+            onCreateRange={canManage ? (employeeId, startH, endH) => openCreate(employeeId, startH, endH) : undefined}
           />
         ) : (
           <div className="table-wrap">
@@ -314,8 +405,9 @@ export const ShiftsPage: React.FC = () => {
         )}
       </div>
 
-      <Modal title={editing ? `Смена #${editing.id}` : 'Новая смена'} open={modalOpen} onClose={() => { setModalOpen(false); setEditing(null); }}>
+      <Modal title={editing ? `Смена #${editing.id}` : 'Новая смена'} open={modalOpen} onClose={() => { setModalOpen(false); setEditing(null); setRangeHint(''); }}>
         <form onSubmit={handleSave}>
+          {rangeHint && <div className="range-hint">{rangeHint}</div>}
           <div className="form-row">
             <label>Сотрудник</label>
             <select className="input" required value={form.employee_id} onChange={(e) => setForm({ ...form, employee_id: e.target.value })} disabled={!canManage}>
@@ -346,9 +438,73 @@ export const ShiftsPage: React.FC = () => {
               )}
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => { setModalOpen(false); setEditing(null); }}>Отмена</button>
+              <button type="button" className="btn" onClick={() => { setModalOpen(false); setEditing(null); setRangeHint(''); }}>Отмена</button>
               {canManage && <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Сохранение...' : 'Сохранить'}</button>}
             </div>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal title="Автоматически составить график" open={genOpen} onClose={() => setGenOpen(false)} wide>
+        <form onSubmit={submitGenerate}>
+          <div className="card-hint" style={{ marginBottom: 14 }}>
+            Смены будут созданы для выбранных сотрудников на каждый день до указанной даты включительно.
+          </div>
+          <div className="form-grid-2">
+            <div className="form-row">
+              <label>Первый день</label>
+              <input className="input" type="date" required value={genForm.start_date} onChange={(e) => setGenForm({ ...genForm, start_date: e.target.value })} />
+            </div>
+            <div className="form-row">
+              <label>До даты (включительно)</label>
+              <input className="input" type="date" required value={genForm.end_date} onChange={(e) => setGenForm({ ...genForm, end_date: e.target.value })} />
+            </div>
+            <div className="form-row">
+              <label>Начало смены</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <select className="input" value={genForm.start_hour} onChange={(e) => setGenForm({ ...genForm, start_hour: Number(e.target.value) })}>
+                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{pad(h)}:00</option>)}
+                </select>
+                <select className="input" value={genForm.start_minute} onChange={(e) => setGenForm({ ...genForm, start_minute: Number(e.target.value) })}>
+                  <option value={0}>:00</option>
+                  <option value={30}>:30</option>
+                </select>
+              </div>
+            </div>
+            <div className="form-row">
+              <label>Длительность, часов</label>
+              <input className="input" type="number" min={1} max={24} required value={genForm.duration_hours} onChange={(e) => setGenForm({ ...genForm, duration_hours: Number(e.target.value) })} />
+            </div>
+          </div>
+          <div className="form-row">
+            <label>Сотрудники ({genForm.employee_ids.length} из {employees.length})</label>
+            <div className="gen-emp-list">
+              {employees.map((e) => (
+                <label key={e.id} className={`gen-emp-item ${genForm.employee_ids.includes(e.id) ? 'active' : ''}`}>
+                  <input type="checkbox" checked={genForm.employee_ids.includes(e.id)} onChange={() => toggleGenEmp(e.id)} />
+                  <span>{e.last_name} {e.first_name}</span>
+                </label>
+              ))}
+              {employees.length === 0 && <div className="muted">Нет сотрудников</div>}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={() => setGenForm((f) => ({ ...f, employee_ids: employees.map((e) => e.id) }))}>Выбрать всех</button>
+              <button type="button" className="btn btn-sm" onClick={() => setGenForm((f) => ({ ...f, employee_ids: [] }))}>Снять всех</button>
+            </div>
+          </div>
+          <div className="form-row" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input id="gen-weekends" type="checkbox" checked={genForm.skip_weekends} onChange={(e) => setGenForm({ ...genForm, skip_weekends: e.target.checked })} />
+            <label htmlFor="gen-weekends" style={{ margin: 0 }}>Пропускать субботы и воскресенья</label>
+          </div>
+          <div className="form-row" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input id="gen-overwrite" type="checkbox" checked={genForm.overwrite} onChange={(e) => setGenForm({ ...genForm, overwrite: e.target.checked })} />
+            <label htmlFor="gen-overwrite" style={{ margin: 0 }}>Добавлять смены даже если у сотрудника уже есть смена в этот день</label>
+          </div>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={() => setGenOpen(false)}>Отмена</button>
+            <button className="btn btn-primary" type="submit" disabled={genSaving || genForm.employee_ids.length === 0}>
+              {genSaving ? 'Составляем...' : 'Составить график'}
+            </button>
           </div>
         </form>
       </Modal>
